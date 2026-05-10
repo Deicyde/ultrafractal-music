@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environment - not portable, regenerate per machine
+venv/
+.venv/
+
+# Analysis caches - regenerated from audio
+*.analysis.npz
+
+# Generated UF parameter files - written to UF's Parameters folder
+*.upr
+
+# Audio source files - typically user-owned music, not for the public repo
+*.wav
+*.mp3
+*.flac
+*.aiff
+*.m4a
+*.ogg
+
+# Rendered videos
+*.mp4
+*.mov
+*.avi
+*.gif
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

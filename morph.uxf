@@ -1,0 +1,208 @@
+comment {
+  3D Morph Mapping transform.
+  Custom transform that smoothly blends between plane and sphere mappings
+  via a continuous 'morph' parameter in [0, 1]. Based on the source of
+  Standard.uxf > 3d-mapping by Frederik Slijkerman, with the discrete shape
+  enum replaced by a continuous interpolation.
+
+  morph = 0  -> pure plane mapping (fractal rendered flat)
+  morph = 1  -> pure sphere mapping (fractal wrapped on unit sphere)
+  intermediate values blend the (u, v) texture coordinates linearly.
+
+  This is not a topologically accurate plane-to-sphere morph (surface area
+  changes, etc.), but produces a smooth visible transition between the two
+  rendering modes which is what audio-reactive visualisations want.
+}
+
+
+3d-morph {
+;
+; Continuous plane-to-sphere morphable 3D mapping.
+;
+transform:
+  ; --- Plane mode = identity passthrough ---
+  ; When morph=0 we want the transform to behave as if there is no transform:
+  ; the screen pixel coordinates pass through directly to (u, v), which then
+  ; get mapped to the c-plane via fraccenter/fracmagn/fracangle. This makes
+  ; morph=0 indistinguishable from a normal flat fractal render.
+  ; (The original 3d-mapping's Plane mode uses a perspective ray-plane
+  ; intersection, which is NOT a flat view - it's a "look at the floor"
+  ; perspective. That's not what we want for the morph=0 endpoint.)
+  float u_plane = real(#pixel)
+  float v_plane = imag(#pixel)
+  bool  solid_plane = false
+
+  ; --- Sphere mode = ray-cast onto unit sphere (with rotation) ---
+  float tt = 0
+  float lambda = 0
+  float u_sphere = 0
+  float v_sphere = 0
+  bool  solid_sphere = false
+  float x = 0
+  float y = 0
+  float z = 0
+
+  ; Viewport ray for sphere intersection.
+  float sx = -@transx
+  float sy = -@transy
+  float sz = -@transz
+  float dx = real(#pixel)
+  float dy = imag(#pixel)
+  float dz = 4
+
+  ; Rotation angles (radians) - affect only the sphere.
+  float angx = (@rotx * #pi) / 180
+  float angy = (@roty * #pi) / 180
+  float angz = (@rotz * #pi) / 180
+
+  ; Rotate around Z axis.
+  tt = cos(angz) * sy - sin(angz) * sx
+  sx = cos(angz) * sx + sin(angz) * sy
+  sy = tt
+  tt = cos(angz) * dy - sin(angz) * dx
+  dx = cos(angz) * dx + sin(angz) * dy
+  dy = tt
+
+  ; Rotate around Y axis.
+  tt = cos(angy) * sx - sin(angy) * sz
+  sz = cos(angy) * sz + sin(angy) * sx
+  sx = tt
+  tt = cos(angy) * dx - sin(angy) * dz
+  dz = cos(angy) * dz + sin(angy) * dx
+  dx = tt
+
+  ; Rotate around X axis.
+  tt = cos(angx) * sz - sin(angx) * sy
+  sy = cos(angx) * sy + sin(angx) * sz
+  sz = tt
+  tt = cos(angx) * dz - sin(angx) * dy
+  dy = cos(angx) * dy + sin(angx) * dz
+  dz = tt
+
+  ; --- Sphere intersection (u_sphere, v_sphere) ---
+  ; Unit sphere of radius 0.5 at origin. Solve quadratic.
+  float a = sqr(dx) + sqr(dy) + sqr(dz)
+  float b = 2 * sx * dx + 2 * sy * dy + 2 * sz * dz
+  float c = sqr(sx) + sqr(sy) + sqr(sz) - 0.25
+  float d = sqr(b) - 4 * a * c
+  if d < 0
+    solid_sphere = true
+  else
+    if a > 0
+      lambda = (-b - sqrt(d)) / (2 * a)
+    else
+      lambda = (-b + sqrt(d)) / (2 * a)
+    endif
+    if lambda <= 0
+      solid_sphere = true
+    else
+      x = sx + lambda * dx
+      y = sy + lambda * dy
+      z = sz + lambda * dz
+      if z == 0
+        if x > 0
+          u_sphere = 2
+        else
+          u_sphere = -2
+        endif
+      else
+        u_sphere = (4 / #pi) * atan(x / abs(z))
+      endif
+      v_sphere = (4 / #pi) * atan(y / sqrt(sqr(x) + sqr(z)))
+    endif
+  endif
+
+  ; --- Blend the two by @morph ---
+  ; Values:
+  ;   morph = 0   -> u_plane, v_plane only
+  ;   morph = 1   -> u_sphere, v_sphere only
+  ;   intermediate -> linear interpolation in (u, v) space
+  ;
+  ; When a shape's intersection is solid (ray misses), fall back to the other
+  ; shape's intersection if it exists. Only mark solid if BOTH miss.
+  float u = 0
+  float v = 0
+  bool solid = false
+  float m = @morph
+
+  if m <= 0.001
+    u = u_plane
+    v = v_plane
+    solid = solid_plane
+  elseif m >= 0.999
+    u = u_sphere
+    v = v_sphere
+    solid = solid_sphere
+  else
+    if solid_plane && solid_sphere
+      solid = true
+    elseif solid_plane
+      u = u_sphere
+      v = v_sphere
+    elseif solid_sphere
+      u = u_plane
+      v = v_plane
+    else
+      u = (1 - m) * u_plane + m * u_sphere
+      v = (1 - m) * v_plane + m * v_sphere
+    endif
+  endif
+
+  #solid = solid
+  #pixel = u + flip(v)
+  #pixel = @fraccenter + #pixel * exp(flip((@fracangle * #pi) / 180)) / @fracmagn
+
+default:
+  title = "3D Morph (Plane -> Sphere)"
+  precision = round(log(@fracmagn) / log(10))
+
+  param morph
+    caption = "Morph"
+    default = 0.0
+    min = 0.0
+    max = 1.0
+    hint = "0 = pure plane, 1 = pure sphere, intermediate blends both."
+  endparam
+
+  param rotx
+    caption = "X Rotation"
+    default = 0.0
+  endparam
+  param roty
+    caption = "Y Rotation"
+    default = 0.0
+  endparam
+  param rotz
+    caption = "Z Rotation"
+    default = 0.0
+  endparam
+
+  param transx
+    caption = "X Translation"
+    default = 0.0
+  endparam
+  param transy
+    caption = "Y Translation"
+    default = 0.0
+  endparam
+  param transz
+    caption = "Z Translation"
+    default = 2.0
+  endparam
+
+  complex param fraccenter
+    caption = "Fractal Center"
+    default = (-0.5, 0)
+  endparam
+  float param fracmagn
+    caption = "Fractal Magnification"
+    default = 1.0
+$IFDEF VER40
+    exponential = true
+$ENDIF
+  endparam
+  float param fracangle
+    caption = "Fractal Rotation"
+    default = 0.0
+  endparam
+}
